@@ -19,7 +19,7 @@ namespace AdvancedK9
         private readonly PolicingRedefinedBridge _pr;
         private readonly OperationalFrameworkAdapters _operations;
         private readonly DogCamera _camera = new DogCamera();
-        private readonly GlassTacticalHud _hud = new GlassTacticalHud();
+        private readonly GlassTacticalHud _hud;
         private readonly ConcurrentQueue<K9Command> _voiceQueue = new ConcurrentQueue<K9Command>();
         private readonly Random _random = new Random();
         private TrustProfile _trust;
@@ -27,7 +27,7 @@ namespace AdvancedK9
         private readonly K9Roster _roster;
         private readonly SearchEvidenceMarkers _evidenceMarkers=new SearchEvidenceMarkers();
         private readonly ShiftLifecycle _shift=new ShiftLifecycle();
-        private readonly ContainmentPositionStore _containmentPositions=new ContainmentPositionStore();
+        private readonly ContainmentPositionStore _containmentPositions;
         private int _containmentPositionIndex;
         private VehicleSeatProfiles _seatProfiles;
         private VoiceCommandService _voice;
@@ -74,7 +74,7 @@ namespace AdvancedK9
         private K9State _state = K9State.Dismissed;
         private bool _running = true;
         private bool _pushToTalkHeld;
-        private readonly K9Menu _menu = new K9Menu();
+        private readonly K9Menu _menu;
         private string _menuMode;
         private string _voiceStatus = "Off";
         private bool _voiceActive;
@@ -318,13 +318,16 @@ namespace AdvancedK9
             _config = config;
             Localization.SetLanguage(config.MenuLanguage);
             CommandRegistry.Configure(config.CustomCommandPhrases);
-            _pr = new PolicingRedefinedBridge(config.CompatibilityMode,config.CompatibilityShareResults,config.CompatibilityUseCdfInventory,config.CompatibilityShareWithNexusMdt);
-            _operations = new OperationalFrameworkAdapters(config.CompatibilityBlr,config.CompatibilityPdComp,config.CompatibilityDamageTracker);
-            _roster = new K9Roster(config.DogName);
-            _profile = new K9Profile(config,_roster.ActiveId);
-            _trust = new TrustProfile(config.StartingTrust,config.ShowActionNotifications,_roster.ActiveId);
+            _pr = StartupStage.Run("compatibility", () => new PolicingRedefinedBridge(config.CompatibilityMode,config.CompatibilityShareResults,config.CompatibilityUseCdfInventory,config.CompatibilityShareWithNexusMdt));
+            _operations = StartupStage.Run("optional adapters", () => new OperationalFrameworkAdapters(config.CompatibilityBlr,config.CompatibilityPdComp,config.CompatibilityDamageTracker));
+            _roster = StartupStage.Run("roster", () => new K9Roster(config.DogName));
+            _profile = StartupStage.Run("profile", () => new K9Profile(config,_roster.ActiveId));
+            _trust = StartupStage.Run("trust", () => new TrustProfile(config.StartingTrust,config.ShowActionNotifications,_roster.ActiveId));
             _roster.UpdateActive(_profile.Name,_roster.Active.KennelKey,_profile.IsRehabilitating?"Rehabilitation":"Available");
-            _seatProfiles = new VehicleSeatProfiles(config.VehicleSeatOffsetX,config.VehicleSeatOffsetY,config.VehicleSeatOffsetZ,_roster.ActiveId);
+            _seatProfiles = StartupStage.Run("vehicle seats", () => new VehicleSeatProfiles(config.VehicleSeatOffsetX,config.VehicleSeatOffsetY,config.VehicleSeatOffsetZ,_roster.ActiveId));
+            _containmentPositions = StartupStage.Run("containment positions", () => new ContainmentPositionStore());
+            _menu = StartupStage.Run("menu", () => new K9Menu());
+            _hud = new GlassTacticalHud();
             _menu.Selected += OnMenuSelected;
             _menu.Adjusted += OnMenuAdjusted;
         }
@@ -440,11 +443,19 @@ namespace AdvancedK9
             catch (UnauthorizedAccessException) { }
         }
 
+        private bool VoiceKeyConfigured()
+        {
+            return !string.IsNullOrWhiteSpace(_config.VoiceApiKey) ||
+                (!string.IsNullOrWhiteSpace(_config.VoiceApiKeyEnvironmentVariable) &&
+                 !string.IsNullOrWhiteSpace(Environment.GetEnvironmentVariable(_config.VoiceApiKeyEnvironmentVariable)));
+        }
+
         private void ActivateForDuty()
         {
-            if (_voice == null) InitializeVoice();
-            _shift.Begin(_profile.Name);
-            SpawnStationKennels();
+            if (_voice == null && _config.VoiceEnabled && VoiceKeyConfigured())
+                StartupStage.Run("voice", InitializeVoice);
+            StartupStage.Run("shift", () => _shift.Begin(_profile.Name));
+            StartupStage.Run("kennels", SpawnStationKennels);
             ActionNotification("~b~Advanced K9 Beta active~s~. Press ~y~"+KeyChord(_config.SpawnKey)+"~s~ to deploy "+_profile.Name+".");
         }
 
@@ -1187,9 +1198,11 @@ namespace AdvancedK9
             });
             foreach(StationKennel kennel in _stationKennels)if(kennel.Blip==null||!kennel.Blip.Exists())
             {
+                GameFiber.Yield();
                 kennel.Blip=new Blip(kennel.Position);kennel.Blip.Name="K9 Kennel — "+kennel.Name;kennel.Blip.Color=Color.DodgerBlue;
                 try{NativeFunction.Natives.SET_BLIP_SPRITE(kennel.Blip,273);NativeFunction.Natives.SET_BLIP_SCALE(kennel.Blip,.75f);NativeFunction.Natives.SET_BLIP_AS_SHORT_RANGE(kennel.Blip,true);}catch(CommandSupersededException){throw;}catch{}
             }
+            GameFiber.Yield();
             UpdateNearbyKennelProps();
         }
 

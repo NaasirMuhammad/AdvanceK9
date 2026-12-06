@@ -3,6 +3,7 @@ using System.Collections.Generic;
 using System.IO;
 using System.Linq;
 using System.Reflection;
+using System.Threading.Tasks;
 using Rage;
 
 namespace AdvancedK9
@@ -21,9 +22,16 @@ namespace AdvancedK9
         private readonly HashSet<string> _protectedHandles=new HashSet<string>();
         private uint _nextRefresh,_nextDiagnostic;
         private int _handlerHealth=-1,_dogHealth=-1;
+        private readonly Task<string[]> _pluginFiles;
 
         public OperationalFrameworkAdapters(bool blrEnabled,bool pdCompEnabled,bool damageEnabled)
-        {_blrEnabled=blrEnabled;_pdCompEnabled=pdCompEnabled;_damageEnabled=damageEnabled;RefreshAssemblies();}
+        {
+            _blrEnabled=blrEnabled;_pdCompEnabled=pdCompEnabled;_damageEnabled=damageEnabled;
+            // These optional file-presence checks are informational. Large Plugins
+            // directories must not be walked synchronously on the game fiber.
+            _pluginFiles=System.Threading.Tasks.Task.Run(()=>new[]{damageEnabled?FindPluginFile("*Damage*Track*.dll"):"",FindPluginFile("NPCI.dll")});
+            RefreshAssemblies();
+        }
 
         public void Tick(Ped handler,Ped dog)
         {
@@ -68,8 +76,11 @@ namespace AdvancedK9
             if(_pdCompEnabled&&_pdComp==null)_pdComp=FindAssembly("PDComp","PD Comp","PoliceDepartmentComputer");
             if(_damageEnabled&&_damage==null)_damage=FindAssembly("DamageTracker","DamageTrackingFramework","Damage Tracker Framework","DamageTrackerFramework");
             if(_npci==null)_npci=FindAssembly("NPCI");
-            if(_damageEnabled&&_damage==null&&string.IsNullOrWhiteSpace(_damageFile))_damageFile=FindPluginFile("*Damage*Track*.dll");
-            if(_npci==null&&string.IsNullOrWhiteSpace(_npciFile))_npciFile=FindPluginFile("NPCI.dll");
+            if(_pluginFiles.Status==System.Threading.Tasks.TaskStatus.RanToCompletion)
+            {
+                _damageFile=_pluginFiles.Result[0];
+                _npciFile=_pluginFiles.Result[1];
+            }
         }
 
         private void ReadState()

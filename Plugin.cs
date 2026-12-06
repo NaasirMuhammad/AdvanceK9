@@ -18,7 +18,8 @@ namespace AdvancedK9
             Game.LogTrivial("AdvancedK9: initialized in RPH mode; starting controller.");
             try
             {
-                _controller = new K9Controller(ModConfig.Load());
+                var config = StartupStage.Run("configuration", ModConfig.Load);
+                _controller = new K9Controller(config);
                 _controller.Run();
             }
             catch (Exception ex) { Game.LogTrivial("AdvancedK9 controller failure: " + ex); }
