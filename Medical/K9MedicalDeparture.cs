@@ -51,7 +51,7 @@ namespace AdvancedK9
                 throw new InvalidOperationException("Hospital transport is required but the patient/ambulance is unavailable.");
             SetSuspectPhase(patient,SuspectControlPhase.HospitalLoading,"EMS accepted hospital transport requirement");
             _hospitalCareRequired.Add(patient.Handle);
-            _biteMedicalLoadingPatient=true;
+            var medicalState=GetBitePatient(patient,false);if(medicalState!=null)medicalState.Loading=true;
             _pr.RecordBiteReportEvent(patient,"HospitalRequired",_profile.Name,"EMS assigned hospital care. Equipment or boarding failures must not reclassify the patient as medically cleared for arrest.");
             QueueMedicalDeparture(patient,true);
             return true; // Ownership accepted, NOT a completed transport milestone.
@@ -101,9 +101,8 @@ namespace AdvancedK9
                                 {
                                     SetSuspectPhase(crew.Patient,SuspectControlPhase.HospitalTransport,"loaded ambulance departure observed");
                                     _pr.RecordBiteReportEvent(crew.Patient,"Transported",crew.K9,"Patient loaded into the ambulance; the crew boarded and the ambulance departed toward hospital. Hospital admission has not been verified.");
-                                    if(_releasedBiteTarget==crew.Patient)ClearReleasedBiteTarget();
-                                    else _pr.ReleaseK9Custody(crew.Patient);
-                                    _biteMedicalLoadingPatient=false;
+                                    ClearReleasedBiteTarget(crew.Patient);
+                                    var medicalState=GetBitePatient(crew.Patient,false);if(medicalState!=null)medicalState.Loading=false;
                                     _hospitalCareRequired.Remove(crew.Patient.Handle);
                                     if(Living(crew.Patient)){crew.Patient.BlockPermanentEvents=true;NativeFunction.Natives.SET_PED_KEEP_TASK(crew.Patient,true);}
                                     Game.DisplayNotification("~b~EMS:~s~ The ambulance has departed with the patient for hospital care.");
@@ -137,7 +136,7 @@ namespace AdvancedK9
             {
                 if(!crew.Departed&&crew.Hospital&&!crew.Cancelled)
                 {
-                    _biteMedicalLoadingPatient=false;
+                    var medicalState=GetBitePatient(crew.Patient,false);if(medicalState!=null)medicalState.Loading=false;
                     _pr.RecordBiteReportEvent(crew.Patient,"EMSFailed",crew.K9,"Hospital transport could not depart because the response vehicle became unavailable. No medical clearance or completed transport is asserted; request replacement EMS.");
                     Game.DisplayNotification("~r~EMS:~s~ Hospital transport needs a replacement ambulance. Request EMS again; the patient has not been medically cleared.");
                 }
@@ -238,7 +237,7 @@ namespace AdvancedK9
                 if(!MedicalLoadingAllowed(patient)||crew.Cancelled||!NativeFunction.Natives.HAS_ANIM_DICT_LOADED<bool>(poseDict)||
                    NativeFunction.Natives.GET_ANIM_DURATION<float>(poseDict,poseClip)<=0f)return false;
                 stage="secure patient";
-                patientChanged=true;crew.PatientOriginallyRagdoll=originallyRagdoll;patient.Tasks.ClearImmediately();NativeFunction.Natives.FREEZE_ENTITY_POSITION(patient,false);_releasedBiteFrozen=false;
+                patientChanged=true;crew.PatientOriginallyRagdoll=originallyRagdoll;patient.Tasks.ClearImmediately();NativeFunction.Natives.FREEZE_ENTITY_POSITION(patient,false);var medicalState=GetBitePatient(patient,false);if(medicalState!=null)medicalState.Frozen=false;
                 NativeFunction.Natives.STOP_ANIM_TASK(patient,"combat@damage@writhe","writhe_loop",-4f);
                 NativeFunction.Natives.SET_PED_CAN_RAGDOLL(patient,false);
                 NativeFunction.Natives.SET_ENTITY_COLLISION(patient,false,false);
@@ -388,10 +387,9 @@ namespace AdvancedK9
                         attempts++;
                         if(ConfirmMedicalPursuitHandoff(crew))
                         {
-                            Game.LogTrivial("AdvancedK9 EMS: pursuit handoff confirmed in background; attempts="+attempts+".");
-                            return;
+                            if(attempts==1)Game.LogTrivial("AdvancedK9 EMS: targeted pursuit handoff acknowledged; transport monitoring remains active.");
                         }
-                        if(attempts==1||attempts%6==0)
+                        if(!crew.PursuitHandoffConfirmed&&(attempts==1||attempts%6==0))
                             Game.LogTrivial("AdvancedK9 EMS: pursuit handoff acknowledgement pending; hospital loading/departure continues independently. Other pursuit suspects are not cleared.");
                     }
                     catch(Exception ex){Game.LogTrivial("AdvancedK9 EMS background pursuit handoff: "+ex.GetType().Name+": "+ex.Message);}
@@ -404,7 +402,7 @@ namespace AdvancedK9
         private bool ConfirmMedicalPursuitHandoff(MedicalDeparture crew)
         {
             if(!ValidSuspect(crew.Patient)||crew.Cancelled||crew.HandoffClosed)return false;
-            if(crew.PursuitHandoffConfirmed)return true;
+            
             crew.HandoffInProgress=true;
             try{crew.PursuitHandoffConfirmed=_pr.TryEndMedicalPursuit(crew.Patient);}
             finally{crew.HandoffInProgress=false;}
@@ -469,7 +467,7 @@ namespace AdvancedK9
             _biteMedicalResponseActive=false;_medicalArrivalInProgress=false;_medicalArrivalRecoveryRequested=false;_medicalAssessmentGeneration++;
             ReturnMedicsToService();
             foreach(var crew in _medicalDepartures.ToArray()){crew.Cancelled=true;ReleaseMedicalCrew(crew);}
-            _biteMedicalLoadingPatient=false;
+            _biteMedicalQueue.Clear();foreach(var state in _bitePatients.Values){state.Loading=false;state.Assigned=false;}
         }
     }
 }

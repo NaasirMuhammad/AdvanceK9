@@ -71,7 +71,7 @@ namespace AdvancedK9.LSPDFRBridge
         {
             _running=false;
             foreach(var hold in K9PhysicalHolds.Values.ToArray())RestoreK9PhysicalCustody(Find("PolicingRedefined","Policing Redefined"),hold,true);
-            K9PhysicalHolds.Clear();WatchedSuspects.Clear();
+            K9PhysicalHolds.Clear();WatchedSuspects.Clear();MedicalRemovals.Clear();PatientCustodyIds.Clear();
             try{if(File.Exists(StatePath))File.Delete(StatePath);if(File.Exists(TempPath))File.Delete(TempPath);if(File.Exists(RequestPath))File.Delete(RequestPath);if(File.Exists(CalloutStatePath))File.Delete(CalloutStatePath);if(File.Exists(CalloutTempPath))File.Delete(CalloutTempPath);if(File.Exists(CalloutRequestPath))File.Delete(CalloutRequestPath);}catch{}
         }
 
@@ -79,6 +79,7 @@ namespace AdvancedK9.LSPDFRBridge
         {
             Assembly pr=Find("PolicingRedefined","Policing Redefined"),cdf=Find("CommonDataFramework"),stp=Find("StopThePed","Stop The Ped","STP"),nexus=Find("NexusMDT");
             var active=(pr!=null||cdf!=null)?new[]{pr,cdf}.Where(a=>a!=null).ToArray():stp!=null?new[]{stp}:Array.Empty<Assembly>();
+            ProcessMedicalPursuitHandoffs();
             var request=ReadRequest();
             string surfaceSignature=(cdf==null?"":cdf.FullName)+"|"+(pr==null?"":pr.FullName)+"|"+(nexus==null?"":nexus.FullName);
             if(surfaceSignature!=_surfaceSignature){LogIntegrationSurfaces(cdf,pr,nexus);_surfaceSignature=surfaceSignature;}
@@ -90,6 +91,7 @@ namespace AdvancedK9.LSPDFRBridge
             ProcessK9Indication(request,nexus,pr,query);
             ObserveK9ProviderOwnership(pr);
             ProcessK9CustodyControl(request,pr,query as Ped);
+            ProcessPatientCustodyRequests(pr);
             foreach(var pair in K9PhysicalHolds.ToArray())
                 if(!pair.Value.Identity.Matches(pair.Value.Patient)||DateTime.UtcNow>pair.Value.ExpiresUtc)
                 {
@@ -232,6 +234,13 @@ namespace AdvancedK9.LSPDFRBridge
                 _actionSucceeded=EndMedicalPursuit(target,out _actionDetail);
                 Game.LogTrivial("AdvancedK9 EMS pursuit handoff: ped="+identity.Handle+"; "+_actionDetail);
                 return;
+            }
+            if(MedicalOwnsIdentity(identity))
+            {
+                K9PhysicalCustody prior;
+                if(K9PhysicalHolds.TryGetValue(target.Handle,out prior))
+                {RestoreK9PhysicalCustody(pr,prior,true,true);K9PhysicalHolds.Remove(target.Handle);}
+                _actionSucceeded=true;_actionDetail="EMS owns patient; stale police refresh/release ignored, prior flee/combat action not restored.";return;
             }
             WatchSuspect(target);
             bool terminal=BiteCustodyPolicy.IsTerminal(phase);

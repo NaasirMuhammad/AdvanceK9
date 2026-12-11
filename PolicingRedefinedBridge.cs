@@ -169,21 +169,30 @@ namespace AdvancedK9
         {
             AdvancedK9.Runtime.PedIdentity identity;
             if(!AdvancedK9.Runtime.PedIdentity.TryCapture(patient,out identity))return false;
-            RefreshBridgeState();
-            if(!BridgeAvailable())return false;
+            RefreshBridgeState();if(!BridgeAvailable())return false;
             string id=Guid.NewGuid().ToString("N");
+            string key=AdvancedK9.Medical.MedicalHandoffProtocol.Key(identity.Handle,identity.Model,identity.Address);
+            string path=Path.Combine(AdvancedK9.Medical.MedicalHandoffProtocol.DirectoryPath,key+".request");
             try
             {
-                WriteBridgeRequest(new[]{"Action=K9CustodyControl","RequestId="+id,"Handle="+patient.Handle,"Type=Ped","Phase=EmsPursuitHandoff",
-                    "Address="+identity.Address,"Model="+identity.Model,"UtcTicks="+DateTime.UtcNow.Ticks});
+                AdvancedK9.Medical.MedicalHandoffProtocol.Write(path,new[]{"RequestId="+id,"Handle="+identity.Handle,
+                    "Model="+identity.Model,"Address="+identity.Address,"UtcTicks="+DateTime.UtcNow.Ticks});
                 uint deadline=Game.GameTime+3500;
                 while(Game.GameTime<deadline&&identity.Matches(patient))
                 {
-                    GameFiber.Wait(100);RefreshBridgeState();
-                    if(_bridgeActionRequestId==id)return _bridgeActionSucceeded;
+                    GameFiber.Wait(100);
+                    string receipt=Path.ChangeExtension(path,"state");if(!File.Exists(receipt))continue;
+                    try
+                    {
+                        var result=AdvancedK9.Medical.MedicalHandoffProtocol.Read(receipt);
+                        if(AdvancedK9.Medical.MedicalHandoffProtocol.Value(result,"RequestId")!=id||
+                           !AdvancedK9.Medical.MedicalHandoffProtocol.Fresh(result,DateTime.UtcNow))continue;
+                        return AdvancedK9.Medical.MedicalHandoffProtocol.Value(result,"Succeeded").Equals("True",StringComparison.OrdinalIgnoreCase);
+                    }
+                    catch(IOException){}
                 }
             }
-            catch(Exception ex){Game.LogTrivial("AdvancedK9 EMS pursuit handoff request failed: "+ex.Message);}
+            catch(Exception ex){Game.LogTrivial("AdvancedK9 EMS dedicated pursuit handoff failed: "+ex.Message);}
             return false;
         }
 
@@ -193,7 +202,12 @@ namespace AdvancedK9
             string id=Guid.NewGuid().ToString("N");
             try
             {
-                WriteBridgeRequest(new[]{"Action=K9CustodyControl","RequestId="+id,"Handle="+suspect.Handle,"Type=Ped","Phase="+SafeRequestValue(phase),"UtcTicks="+DateTime.UtcNow.Ticks});
+                AdvancedK9.Runtime.PedIdentity identity;
+                if(!AdvancedK9.Runtime.PedIdentity.TryCapture(suspect,out identity))return false;
+                string path=Path.Combine("Plugins","LSPDFR","AdvancedK9","K9Custody",
+                    AdvancedK9.Medical.MedicalHandoffProtocol.Key(identity.Handle,identity.Model,identity.Address)+".request");
+                AdvancedK9.Medical.MedicalHandoffProtocol.Write(path,new[]{"Action=K9CustodyControl","RequestId="+id,
+                    "Handle="+identity.Handle,"Address="+identity.Address,"Model="+identity.Model,"Type=Ped","Phase="+SafeRequestValue(phase),"UtcTicks="+DateTime.UtcNow.Ticks});
                 Game.LogTrivial("AdvancedK9 PR integration: queued K9 custody phase "+phase+" for ped "+suspect.Handle+" through the public PedAPI bridge (request "+id+").");return true;
             }
             catch(Exception ex){Game.LogTrivial("AdvancedK9 PR custody integration request failed: "+ex.Message);return false;}

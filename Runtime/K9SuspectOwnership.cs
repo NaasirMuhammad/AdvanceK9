@@ -70,7 +70,7 @@ namespace AdvancedK9
             }
             SetSuspectPhase(ped,SuspectControlPhase.Unavailable,reason);
             _bitePatientEventStates.Remove(ped);_suspectSessions.Remove(ped);
-            if(_releasedBiteTarget==ped){_releasedBiteTarget=null;_releasedBiteFrozen=false;}
+            ForgetBitePatient(ped);
             if(_controlledBiteTarget==ped){_controlledBiteTarget=null;_controlledBiteHoldUntil=0;}
         }
 
@@ -83,7 +83,7 @@ namespace AdvancedK9
                 {
                     SetSuspectPhase(ped,SuspectControlPhase.Unavailable,"entity removed/replaced/zero address; stale writes cancelled");
                     _bitePatientEventStates.Remove(ped);
-                    if(_releasedBiteTarget==ped){_releasedBiteTarget=null;_releasedBiteFrozen=false;}
+                    ForgetBitePatient(ped);
                     if(_controlledBiteTarget==ped){_controlledBiteTarget=null;_controlledBiteHoldUntil=0;if(DogExists())Follow();}
                     _suspectSessions.Remove(ped);continue;
                 }
@@ -104,12 +104,12 @@ namespace AdvancedK9
                             RestoreBitePatientControl(ped); // Only our freeze/animation/event toggles; never clear provider tasks.
                             _pr.HandOffK9Custody(ped,cuffed?"Cuffed":"Arresting");
                             if(_controlledBiteTarget==ped){_controlledBiteTarget=null;_controlledBiteHoldUntil=0;if(DogExists())Follow();}
-                            if(_releasedBiteTarget==ped)_releasedBiteFrozen=false;
+                            var state=GetBitePatient(ped,false);if(state!=null)state.Frozen=false;
                         }
                         if(cuffed)
                         {
                             _pr.RecordBiteReportEvent(ped,"Cuffed",_profile.Name,"Completed restraint observed; AdvancedK9 yielded suspect tasking to the arrest provider.");
-                            if(_releasedBiteTarget==ped&&!_biteMedicalResponseActive&&!_biteMedicalLoadingPatient)ClearReleasedBiteTarget();
+                            if(GetBitePatient(ped,false)!=null&&!BitePatientMedicalAssigned(ped)&&!IsBitePatientLoading(ped))ClearReleasedBiteTarget(ped);
                         }
                     }
                     if(Game.GameTime>=session.NextPublish)PublishSuspectLease(session);

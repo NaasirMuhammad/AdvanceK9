@@ -232,24 +232,12 @@ namespace AdvancedK9
         private string _controlledBiteClip="";
         private readonly Dictionary<Ped,bool> _bitePatientEventStates=new Dictionary<Ped,bool>();
         private Ped _releasedBiteTarget;
-        private int _releasedBiteHealth;
-        private bool _releasedBiteTreated;
-        private uint _nextReleasedBiteMaintenance;
-        private uint _releasedBiteDeathObservedAt;
-        private uint _releasedBiteTreatmentEligibleAt;
-        private uint _releasedBiteTreatmentCandidateAt;
-        private int _releasedBiteTreatmentCandidateHealth;
-        private uint _nextReleasedBiteWarning;
-        private Vector3 _releasedBiteGroundPosition;
-        private uint _releasedBiteGroundAt;
-        private bool _releasedBiteFrozen;
-        private uint _nextBiteGroundPoseRepair;
         private bool _biteMedicalResponseActive;
         private Vehicle _biteMedicalVehicle;
         private Ped _biteMedicalDriver;
         private Ped _biteMedicalPartner;
         private Blip _biteMedicalBlip;
-        private bool _biteMedicalLoadingPatient;
+
         private bool _immediateApprehendInput;
         private string _hudCommand="READY";
         private string _hudSearchLabel="";
@@ -2724,7 +2712,7 @@ namespace AdvancedK9
         }
         private void CompatibilityService(string service)
         {
-            if(service=="Medical"&&_config.UseAdvancedK9BiteMedicalResponse&&_releasedBiteTarget!=null&&_releasedBiteTarget.Exists()&&!_releasedBiteTarget.IsDead)
+            if(service=="Medical"&&_config.UseAdvancedK9BiteMedicalResponse&&(_bitePatients.Count>0||ValidSuspect(_controlledBiteTarget)))
             {
                 BeginBitePatientMedicalResponse();
                 return;
@@ -2735,23 +2723,24 @@ namespace AdvancedK9
 
         private void BeginBitePatientMedicalResponse()
         {
-            if(_medicalDepartures.Any(c=>c.Hospital&&!c.Departed&&!c.Cancelled)){Game.DisplayNotification("~y~EMS is preparing hospital transport for the bite patient. Transport recovery remains active.");return;}
-            if(_biteMedicalResponseActive){Game.DisplayNotification("~y~AdvancedK9 EMS is already responding to the bite patient.");return;}
-            if(_releasedBiteTarget==null||!_releasedBiteTarget.Exists()||_releasedBiteTarget.IsDead){Game.DisplayNotification("~y~No living released K9 bite patient is available for AdvancedK9 EMS.");return;}
-            _biteMedicalResponseActive=true;
-            _medicalArrivalRecoveryRequested=false;
-            _pr.RecordBiteReportEvent(_releasedBiteTarget,"EMSRequested",_profile.Name,"AdvancedK9 ambulance requested for the bite patient. Treatment not yet completed.");
-            Game.DisplayNotification("~b~Dispatch:~s~ AdvancedK9 EMS is responding to the bite patient's live location.");
-            K9IncidentLog.Write(_profile.Name,"Medical","AdvancedK9 EMS requested for released bite patient",_releasedBiteTarget.Position);
-            Game.LogTrivial("AdvancedK9 medical ownership: PR EMS request suppressed for bite patient "+ApiHandleOf(_releasedBiteTarget)+"; AdvancedK9 responder assigned.");
-            GameFiber.StartNew(BitePatientMedicalResponse,"AdvancedK9.BitePatientMedicalResponse");
+            if(ValidSuspect(_controlledBiteTarget))BeginReleasedBiteMedicalHold(false);
+            int added=0;
+            foreach(var state in _bitePatients.Values.Where(v=>v.Released&&!v.Treated&&!v.Assigned&&!v.Loading).ToArray())
+            {
+                if(!state.Identity.Matches(state.Patient)||!Living(state.Patient)||ProviderOwnsSuspect(state.Patient))continue;
+                state.Assigned=true;_biteMedicalQueue.Enqueue(state.Patient);added++;
+                _pr.RecordBiteReportEvent(state.Patient,"EMSRequested",_profile.Name,"Patient queued for AdvancedK9 medical assessment. Treatment not yet completed.");
+            }
+            if(added>0)Game.DisplayNotification("~b~Dispatch:~s~ EMS requested for "+added+" bite patient(s). Each patient will be assessed separately.");
+            else Game.DisplayNotification(_biteMedicalResponseActive?"~y~EMS is already responding. Pending patients remain queued.":"~y~No additional living bite patients are awaiting treatment.");
+            StartNextBiteMedicalResponse();
         }
 
-        private void BitePatientMedicalResponse()
+        private void BitePatientMedicalResponse(Ped patient)
         {
             Model ambulanceModel=new Model("ambulance"),medicModel=new Model("s_m_m_paramedic_01");
             Rage.Object medicalBag=null;
-            Ped patient=_releasedBiteTarget;
+            var patientState=GetBitePatient(patient,false);
             bool transported=false;
             int assessment=++_medicalAssessmentGeneration;
             try
@@ -2833,6 +2822,7 @@ namespace AdvancedK9
                 if((!_biteMedicalDriver.Exists()||_biteMedicalDriver.DistanceTo(patient)>3f)&&(!_biteMedicalPartner.Exists()||_biteMedicalPartner.DistanceTo(patient)>3f))
                     throw new InvalidOperationException("Paramedics did not reach the patient; treatment was not started.");
                 Game.DisplayNotification("~b~EMS:~s~ Paramedics have reached the bite patient and begun treatment.");
+                patientState.InTreatment=true;
                 NativeFunction.Natives.TASK_START_SCENARIO_IN_PLACE(_biteMedicalDriver,"CODE_HUMAN_MEDIC_TEND_TO_DEAD",0,true);
                 if(_biteMedicalPartner.Exists()&&_biteMedicalPartner.DistanceTo(patient)<3f)
                     NativeFunction.Natives.TASK_START_SCENARIO_IN_PLACE(_biteMedicalPartner,"CODE_HUMAN_MEDIC_TEND_TO_DEAD",0,true);
@@ -2845,7 +2835,7 @@ namespace AdvancedK9
                 if(medicalBag!=null&&medicalBag.Exists()){medicalBag.Delete();medicalBag=null;}
                 int healthBeforeTreatment=patient.Health;
                 patient.Health=Math.Min(patient.MaxHealth,Math.Max(patient.Health+35,75));
-                _releasedBiteHealth=patient.Health;_releasedBiteTreated=true;
+                patientState.Health=patient.Health;patientState.Treated=true;
                 _pr.RecordBiteReportEvent(patient,"TreatmentCompleted",_profile.Name,"AdvancedK9 EMS treatment completed and patient stabilized. Transport disposition not yet determined.");
                 bool transport=EmsDeparturePolicy.NeedsHospital(_hospitalCareRequired.Contains(patient.Handle),healthBeforeTreatment,_random.Next(100),_config.BitePatientTransportChance);
                 _medicalAssessmentGeneration++;
@@ -2883,6 +2873,8 @@ namespace AdvancedK9
                 if(!transported)ReturnMedicsToService();
                 if(medicalBag!=null&&medicalBag.Exists())medicalBag.Delete();
                 ambulanceModel.Dismiss();medicModel.Dismiss();
+                if(patientState!=null){patientState.Assigned=false;patientState.InTreatment=false;}
+                StartNextBiteMedicalResponse();
             }
         }
 
@@ -3440,22 +3432,17 @@ namespace AdvancedK9
                 if(_pendingCalloutScentTarget!=null&&_pendingCalloutScentTarget.Exists()&&!_pendingCalloutScentTarget.IsDead)calloutTarget=_pendingCalloutScentTarget;
                 else if(_scentTarget!=null&&_scentTarget.Exists()&&!_scentTarget.IsDead&&_activeScentSource.StartsWith("Callout",StringComparison.OrdinalIgnoreCase))calloutTarget=_scentTarget;
             }
-            var target=calloutTarget??aimedTarget;
-            if(calloutTarget!=null&&aimedTarget!=null&&aimedTarget!=calloutTarget)
-                Game.DisplayNotification("~y~Callout suspect lock active.~s~~n~Ignored the aimed bystander and deployed only on the assigned fugitive.");
+            var target=aimedTarget??calloutTarget;
             _voiceAimedTarget=null;
             if(target==null){_recentApprehendTarget=null;_recentApprehendTargetUntil=0;Follow();Game.DisplayNotification("~y~No valid target identified.~s~~n~Rex has been recalled. Keep an active fleeing suspect aimed while saying '"+_profile.Name+", apprehend,' or use "+KeyChord(_config.ApprehendKey)+" / LT + D-pad Up.");return;}
-            if(target==_releasedBiteTarget&&!_releasedBiteTreated)
+            if(target==_controlledBiteTarget||BitePatientNeedsProtection(target))
             {
                 Game.DisplayNotification("~y~This suspect is already in a medical hold.~s~ Request EMS or complete restraint; another bite is not required.");return;
             }
             if(_warnedTarget==target&&_warningSurrendered){Game.DisplayNotification("~r~K9 safety interlock: the warned suspect surrendered.~s~~n~Move in for arrest; apprehension was not deployed.");return;}
             if(IsTargetComplyingOrRestrained(target)){_recentApprehendTarget=null;_recentApprehendTargetUntil=0;_scentTarget=null;Follow();Game.DisplayNotification("~r~K9 safety interlock: the suspect is complying or in custody.~s~~n~Rex has been recalled; complete the LSPDFR arrest.");return;}
             if(_config.CompatibilityProtectManagedPeds&&IsProtectedOperationalPed(target)){Game.DisplayNotification("~r~K9 safety interlock: restrained or surrendered suspect rejected.~s~~n~PR/STP stop status is not required for deployment, but protected peds cannot be bitten.");return;}
-            if(_releasedBiteTarget!=null&&_releasedBiteTarget.Exists()&&target!=_releasedBiteTarget)
-            {
-                Game.DisplayNotification("~y~A K9 bite patient still needs handoff.~s~ Complete EMS transport or restraint before another apprehension.");return;
-            }
+            if(ValidSuspect(_controlledBiteTarget)&&_controlledBiteTarget!=target)BeginReleasedBiteMedicalHold(false);
             if(_state==K9State.InVehicle)DoorPop(false);
             ExitRestingPose();
             if(!BeginSuspectSession(target)){Game.DisplayNotification("~y~Suspect unavailable or already controlled by an external provider.");return;}
@@ -3463,7 +3450,7 @@ namespace AdvancedK9
             _state = K9State.Apprehending;
             _recentApprehendTarget=null;_recentApprehendTargetUntil=0;
             _dog.Tasks.ClearImmediately();
-            string reaction=calloutTarget!=null?"Callout-authorized suspect deployment":"Immediate aimed deployment";K9IncidentLog.Write(_profile.Name,"Apprehension",reaction,target.Position);_biteStarted=Game.GameTime;
+            string reaction=target==calloutTarget?"Callout-authorized suspect deployment":"Immediate aimed deployment";K9IncidentLog.Write(_profile.Name,"Apprehension",reaction,target.Position);_biteStarted=Game.GameTime;
             int healthBeforeContact=target.Health;
             NativeFunction.Natives.REQUEST_ANIM_DICT("creatures@rottweiler@melee@");
             NativeFunction.Natives.SET_PED_MAX_MOVE_BLEND_RATIO(_dog,3f);
@@ -3560,7 +3547,7 @@ namespace AdvancedK9
                         NativeFunction.Natives.SET_PED_TO_RAGDOLL(target,1800,2200,0,false,false,false);
                         _controlledBiteTarget=target;
                         _controlledBitePoseReadyAt=Game.GameTime+2200;
-                        _nextBiteGroundPoseRepair=0;
+                        GetBitePatient(target,true).NextGroundPoseRepair=0;
                         _controlledBiteClip="";
                         _controlledBiteHoldUntil=Game.GameTime+120000;
                         _controlledBiteReleased=false;
@@ -3602,25 +3589,26 @@ namespace AdvancedK9
             {
                 _controlledBiteReleased=true;
                 _releasedBiteTarget=_controlledBiteTarget;
+                var state=GetBitePatient(_controlledBiteTarget,true);state.Released=true;
                 SetSuspectPhase(_releasedBiteTarget,SuspectControlPhase.MedicalHold,"handler released physical K9 contact");
                 _pr.RecordMedicalCustody(_releasedBiteTarget);
                 _pr.RecordBiteReportEvent(_releasedBiteTarget,"Release",_profile.Name,"Handler ended K9 contact. Bite-to-release interval: "+((Game.GameTime-_biteContactReportAt)/1000)+" seconds; patient retained for medical assessment or actual restraint.");
-                _releasedBiteHealth=_releasedBiteTarget.Health;
-                _releasedBiteTreated=false;
-                _nextReleasedBiteMaintenance=0;
-                _releasedBiteDeathObservedAt=0;
-                _releasedBiteTreatmentEligibleAt=Game.GameTime+5000;
-                _releasedBiteTreatmentCandidateAt=0;
-                _releasedBiteTreatmentCandidateHealth=0;
-                _nextReleasedBiteWarning=0;
-                _releasedBiteGroundPosition=_releasedBiteTarget.Position;
-                _releasedBiteGroundAt=Math.Max(Game.GameTime,_controlledBitePoseReadyAt);
-                _releasedBiteFrozen=false;
-                _nextBiteGroundPoseRepair=0;
+                state.Health=_releasedBiteTarget.Health;
+                state.Treated=false;
+                state.NextMaintenance=0;
+                state.DeathObservedAt=0;
+                state.TreatmentEligibleAt=Game.GameTime+5000;
+                state.TreatmentCandidateAt=0;
+                state.TreatmentCandidateHealth=0;
+                state.NextWarning=0;
+                state.GroundPosition=_releasedBiteTarget.Position;
+                state.GroundAt=Math.Max(Game.GameTime,_controlledBitePoseReadyAt);
+                state.Frozen=false;
+                state.NextGroundPoseRepair=0;
                 _releasedBiteTarget.IsPersistent=true;
                 NativeFunction.Natives.SET_ENTITY_AS_MISSION_ENTITY(_releasedBiteTarget,true,true);
                 CaptureBitePatientControl(_releasedBiteTarget);
-                if(Game.GameTime>=_releasedBiteGroundAt)EnsureBitePatientGroundPose(_releasedBiteTarget);
+                if(Game.GameTime>=state.GroundAt)EnsureBitePatientGroundPose(_releasedBiteTarget);
                 Game.LogTrivial("AdvancedK9 controlled bite released; injured suspect medical hold anchored at "+_releasedBiteTarget.Position+" pending actual EMS treatment or completed restraint.");
                 if(notify)Game.DisplayNotification("~b~K9 released.~s~ The injured suspect will remain down until EMS treatment or completed restraint.");
             }
@@ -4249,87 +4237,94 @@ namespace AdvancedK9
 
         private void MaintainReleasedBiteTarget()
         {
+            foreach(var state in _bitePatients.Values.Where(v=>v.Released).ToArray())MaintainReleasedBitePatient(state);
+        }
+
+        private void MaintainReleasedBitePatient(BitePatientState state)
+        {
             try
             {
-                if(_releasedBiteTarget==null)return;
-                if(!ValidSuspect(_releasedBiteTarget)||ProviderOwnsSuspect(_releasedBiteTarget))return;
-                if(_biteMedicalLoadingPatient)return;
-                if(!_releasedBiteTarget.Exists()||IsTargetDurablyRestrained(_releasedBiteTarget))
+                if(state.Patient==null)return;
+                if(!state.Identity.Matches(state.Patient)){ForgetBitePatient(state.Patient);return;}
+                if(!ValidSuspect(state.Patient)||ProviderOwnsSuspect(state.Patient))return;
+                if(state.Loading||state.InTreatment)return;
+                if(!state.Patient.Exists()||IsTargetDurablyRestrained(state.Patient))
                 {
-                    ClearReleasedBiteTarget();return;
+                    ClearReleasedBiteTarget(state.Patient);return;
                 }
-                if(ApiHandleOf(_releasedBiteTarget)<=0)
+                if(ApiHandleOf(state.Patient)<=0)
                 {
-                    LogReleasedBiteWarning("patient entity has no valid native handle; maintenance deferred");return;
+                    LogReleasedBiteWarning(state,"patient entity has no valid native handle; maintenance deferred");return;
                 }
-                if(_releasedBiteTarget.IsDead)
+                if(state.Patient.IsDead)
                 {
-                    if(_releasedBiteDeathObservedAt==0){_releasedBiteDeathObservedAt=Game.GameTime;Game.LogTrivial("AdvancedK9 bite patient entered a death/downed state; medical reference retained for EMS revival at "+_releasedBiteTarget.Position+".");}
-                    if(Game.GameTime-_releasedBiteDeathObservedAt>300000)ClearReleasedBiteTarget();
+                    if(state.DeathObservedAt==0){state.DeathObservedAt=Game.GameTime;Game.LogTrivial("AdvancedK9 bite patient entered a death/downed state; medical reference retained for EMS revival at "+state.Patient.Position+".");}
+                    if(Game.GameTime-state.DeathObservedAt>300000)ClearReleasedBiteTarget(state.Patient);
                     return;
                 }
-                if(_releasedBiteDeathObservedAt!=0){_releasedBiteDeathObservedAt=0;_releasedBiteTreatmentEligibleAt=Game.GameTime+5000;_releasedBiteHealth=_releasedBiteTarget.Health;Game.LogTrivial("AdvancedK9 bite patient revived; medical hold resumed pending treatment/custody.");}
-                _pr.RefreshK9Custody(_releasedBiteTarget,_releasedBiteTreated?"TreatedAwaitingArrest":"MedicalHold");
-                if(_biteMedicalLoadingPatient)return;
-                int currentHealth=_releasedBiteTarget.Health;
-                if(!_releasedBiteTreated)
+                if(state.DeathObservedAt!=0){state.DeathObservedAt=0;state.TreatmentEligibleAt=Game.GameTime+5000;state.Health=state.Patient.Health;Game.LogTrivial("AdvancedK9 bite patient revived; medical hold resumed pending treatment/custody.");}
+                _pr.RefreshK9Custody(state.Patient,state.Treated?"TreatedAwaitingArrest":"MedicalHold");
+                if(state.Loading||state.InTreatment)return;
+                int currentHealth=state.Patient.Health;
+                if(!state.Treated)
                 {
-                    if(Game.GameTime<_releasedBiteTreatmentEligibleAt)
+                    if(Game.GameTime<state.TreatmentEligibleAt)
                     {
-                        if(currentHealth>_releasedBiteHealth)_releasedBiteHealth=currentHealth;
-                        _releasedBiteTreatmentCandidateAt=0;_releasedBiteTreatmentCandidateHealth=0;
+                        if(currentHealth>state.Health)state.Health=currentHealth;
+                        state.TreatmentCandidateAt=0;state.TreatmentCandidateHealth=0;
                     }
-                    else if(currentHealth>_releasedBiteHealth+10)
+                    else if(currentHealth>state.Health+10)
                     {
-                        if(_releasedBiteTreatmentCandidateAt==0||currentHealth<_releasedBiteTreatmentCandidateHealth)
+                        if(state.TreatmentCandidateAt==0||currentHealth<state.TreatmentCandidateHealth)
                         {
-                            _releasedBiteTreatmentCandidateAt=Game.GameTime;
-                            _releasedBiteTreatmentCandidateHealth=currentHealth;
+                            state.TreatmentCandidateAt=Game.GameTime;
+                            state.TreatmentCandidateHealth=currentHealth;
                         }
-                        else if(Game.GameTime-_releasedBiteTreatmentCandidateAt>=1500)
+                        else if(Game.GameTime-state.TreatmentCandidateAt>=1500)
                         {
-                            _releasedBiteTreated=true;
-                            SetSuspectPhase(_releasedBiteTarget,SuspectControlPhase.AwaitingArrest,"sustained external recovery observed");
-                            _pr.RecordTreatedCustody(_releasedBiteTarget);
-                            _pr.RecordBiteReportEvent(_releasedBiteTarget,"TreatmentObserved",_profile.Name,"Sustained patient recovery observed by AdvancedK9; external treatment provider and procedures were not identified.");
-                            NativeFunction.Natives.FREEZE_ENTITY_POSITION(_releasedBiteTarget,false);
-                            NativeFunction.Natives.STOP_ANIM_TASK(_releasedBiteTarget,"combat@damage@writhe","writhe_loop",-4f);
-                            _releasedBiteFrozen=false;
-                            NativeFunction.Natives.TASK_HANDS_UP(_releasedBiteTarget,-1,Game.LocalPlayer.Character,-1,true);
+                            state.Treated=true;
+                            SetSuspectPhase(state.Patient,SuspectControlPhase.AwaitingArrest,"sustained external recovery observed");
+                            _pr.RecordTreatedCustody(state.Patient);
+                            _pr.RecordBiteReportEvent(state.Patient,"TreatmentObserved",_profile.Name,"Sustained patient recovery observed by AdvancedK9; external treatment provider and procedures were not identified.");
+                            NativeFunction.Natives.FREEZE_ENTITY_POSITION(state.Patient,false);
+                            NativeFunction.Natives.STOP_ANIM_TASK(state.Patient,"combat@damage@writhe","writhe_loop",-4f);
+                            state.Frozen=false;
+                            NativeFunction.Natives.TASK_HANDS_UP(state.Patient,-1,Game.LocalPlayer.Character,-1,true);
                             Game.LogTrivial("AdvancedK9 bite patient sustained treatment confirmed; suspect transitioned from medical ground hold to enforced compliant arrest posture pending cuffs.");
                         }
                     }
                     else
                     {
-                        _releasedBiteTreatmentCandidateAt=0;_releasedBiteTreatmentCandidateHealth=0;
+                        state.TreatmentCandidateAt=0;state.TreatmentCandidateHealth=0;
                     }
                 }
-                if(Game.GameTime<_nextReleasedBiteMaintenance)return;
-                _nextReleasedBiteMaintenance=Game.GameTime+100;
-                if(IsBitePatientBeingArrested(_releasedBiteTarget))
+                if(Game.GameTime<state.NextMaintenance)return;
+                state.NextMaintenance=Game.GameTime+100;
+                if(IsBitePatientBeingArrested(state.Patient))
                 {
-                    NativeFunction.Natives.FREEZE_ENTITY_POSITION(_releasedBiteTarget,false);
-                    NativeFunction.Natives.STOP_ANIM_TASK(_releasedBiteTarget,"combat@damage@writhe","writhe_loop",-4f);
-                    _releasedBiteFrozen=false;return;
+                    NativeFunction.Natives.FREEZE_ENTITY_POSITION(state.Patient,false);
+                    NativeFunction.Natives.STOP_ANIM_TASK(state.Patient,"combat@damage@writhe","writhe_loop",-4f);
+                    state.Frozen=false;return;
                 }
-                if(_releasedBiteTreated)
+                if(state.Treated)
                 {
-                    if(_releasedBiteFrozen)
+                    if(state.Frozen)
                     {
-                        NativeFunction.Natives.FREEZE_ENTITY_POSITION(_releasedBiteTarget,false);
-                        NativeFunction.Natives.STOP_ANIM_TASK(_releasedBiteTarget,"combat@damage@writhe","writhe_loop",-4f);
-                        _releasedBiteFrozen=false;
+                        NativeFunction.Natives.FREEZE_ENTITY_POSITION(state.Patient,false);
+                        NativeFunction.Natives.STOP_ANIM_TASK(state.Patient,"combat@damage@writhe","writhe_loop",-4f);
+                        state.Frozen=false;
                     }
                     // No repeated hands-up task: PR/NPCI searches and arrest animations own their transitions.
                 }
-                else if(Game.GameTime>=_releasedBiteGroundAt)EnsureBitePatientGroundPose(_releasedBiteTarget);
+                else if(Game.GameTime>=state.GroundAt)EnsureBitePatientGroundPose(state.Patient);
             }
-            catch(Exception ex) when (!(ex is CommandSupersededException)){RetireSuspectSession(_releasedBiteTarget,"released-bite maintenance failed: "+ex.GetType().Name);LogReleasedBiteWarning("session retired after maintenance failure: "+ex.GetType().Name+": "+ex.Message);}
+            catch(Exception ex) when (!(ex is CommandSupersededException)){RetireSuspectSession(state.Patient,"released-bite maintenance failed: "+ex.GetType().Name);LogReleasedBiteWarning(state,"session retired after maintenance failure: "+ex.GetType().Name+": "+ex.Message);}
         }
 
         private void EnsureBitePatientGroundPose(Ped patient)
         {
-            if(!SuspectPoseAllowed(patient)||patient.IsDead||IsTargetDurablyRestrained(patient)||_biteMedicalLoadingPatient)return;
+            var state=GetBitePatient(patient,true);
+            if(!SuspectPoseAllowed(patient)||patient.IsDead||IsTargetDurablyRestrained(patient)||state.Loading||state.InTreatment)return;
             if(IsBitePatientBeingArrested(patient))
             {
                 NativeFunction.Natives.FREEZE_ENTITY_POSITION(patient,false);return;
@@ -4340,8 +4335,8 @@ namespace AdvancedK9
             if(!playing)
             {
                 // Allow the assigned clip to blend in before testing for an interruption.
-                if(Game.GameTime<_nextBiteGroundPoseRepair)return;
-                _nextBiteGroundPoseRepair=Game.GameTime+350;
+                if(Game.GameTime<state.NextGroundPoseRepair)return;
+                state.NextGroundPoseRepair=Game.GameTime+350;
                 NativeFunction.Natives.REQUEST_ANIM_DICT(dictionary);
                 if(!NativeFunction.Natives.HAS_ANIM_DICT_LOADED<bool>(dictionary))
                 {
@@ -4357,22 +4352,21 @@ namespace AdvancedK9
             // Actually anchor the patient, rather than only setting a bookkeeping
             // flag while the pursuit controller remains free to walk them away.
             NativeFunction.Natives.FREEZE_ENTITY_POSITION(patient,true);
-            if(patient==_releasedBiteTarget)_releasedBiteFrozen=true;
+            state.Frozen=true;
         }
 
-        private void ClearReleasedBiteTarget()
+        private void ClearReleasedBiteTarget(Ped patient=null)
         {
-            if(ValidSuspect(_releasedBiteTarget))
+            patient=patient??_releasedBiteTarget;if(patient==null)return;
+            if(ValidSuspect(patient))
             {
                 SuspectSession control;
-                if(!_suspectSessions.TryGetValue(_releasedBiteTarget,out control)||control.State.Phase!=SuspectControlPhase.HospitalTransport)SetSuspectPhase(_releasedBiteTarget,IsTargetDurablyRestrained(_releasedBiteTarget)?SuspectControlPhase.Cuffed:SuspectControlPhase.Released,"bite reference cleared after handoff");
-                if(IsTargetDurablyRestrained(_releasedBiteTarget)){_pr.RecordBiteReportEvent(_releasedBiteTarget,"Cuffed",_profile.Name,"Completed restraint detected after K9 bite.");_pr.CompleteK9Custody(_releasedBiteTarget);}
-                else _pr.ReleaseK9Custody(_releasedBiteTarget);
+                if(!_suspectSessions.TryGetValue(patient,out control)||control.State.Phase!=SuspectControlPhase.HospitalTransport)SetSuspectPhase(patient,IsTargetDurablyRestrained(patient)?SuspectControlPhase.Cuffed:SuspectControlPhase.Released,"bite reference cleared after handoff");
+                if(IsTargetDurablyRestrained(patient)){_pr.RecordBiteReportEvent(patient,"Cuffed",_profile.Name,"Completed restraint detected after K9 bite.");_pr.CompleteK9Custody(patient);}
+                else _pr.ReleaseK9Custody(patient);
             }
-            RestoreBitePatientControl(_releasedBiteTarget);
-            _releasedBiteTarget=null;_releasedBiteHealth=0;_releasedBiteTreated=false;_nextReleasedBiteMaintenance=0;_releasedBiteDeathObservedAt=0;
-            _releasedBiteTreatmentEligibleAt=0;_releasedBiteTreatmentCandidateAt=0;_releasedBiteTreatmentCandidateHealth=0;_nextReleasedBiteWarning=0;
-            _releasedBiteGroundPosition=Vector3.Zero;_releasedBiteGroundAt=0;_releasedBiteFrozen=false;_nextBiteGroundPoseRepair=0;
+            RestoreBitePatientControl(patient);
+            ForgetBitePatient(patient);
         }
 
         private void ReleaseAllBitePatientControls()
@@ -4383,13 +4377,13 @@ namespace AdvancedK9
                 SetSuspectPhase(patient,SuspectControlPhase.Released,"plugin/duty shutdown");
                 RestoreBitePatientControl(patient);
             }
-            _controlledBiteTarget=null;_releasedBiteTarget=null;_controlledBiteHoldUntil=0;
+            _controlledBiteTarget=null;_releasedBiteTarget=null;_controlledBiteHoldUntil=0;_bitePatients.Clear();_biteMedicalQueue.Clear();
         }
 
-        private void LogReleasedBiteWarning(string message)
+        private void LogReleasedBiteWarning(BitePatientState state,string message)
         {
-            if(Game.GameTime<_nextReleasedBiteWarning)return;
-            _nextReleasedBiteWarning=Game.GameTime+30000;
+            if(Game.GameTime<state.NextWarning)return;
+            state.NextWarning=Game.GameTime+30000;
             Game.LogTrivial("AdvancedK9 released-bite hold warning (rate-limited): "+message+". The controller remains active.");
         }
 
@@ -5250,6 +5244,7 @@ namespace AdvancedK9
         }
     }
 }
+
 
 
 
