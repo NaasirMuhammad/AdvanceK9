@@ -233,6 +233,7 @@ namespace AdvancedK9
         private readonly Dictionary<Ped,bool> _bitePatientEventStates=new Dictionary<Ped,bool>();
         private Ped _releasedBiteTarget;
         private bool _biteMedicalResponseActive;
+        private Rage.Object _biteMedicalSceneBag;
         private Vehicle _biteMedicalVehicle;
         private Ped _biteMedicalDriver;
         private Ped _biteMedicalPartner;
@@ -2739,13 +2740,16 @@ namespace AdvancedK9
         private void BitePatientMedicalResponse(Ped patient)
         {
             Model ambulanceModel=new Model("ambulance"),medicModel=new Model("s_m_m_paramedic_01");
-            Rage.Object medicalBag=null;
+            Rage.Object medicalBag=_biteMedicalSceneBag;_biteMedicalSceneBag=null;
             var patientState=GetBitePatient(patient,false);
-            bool transported=false;
+            bool transported=false,treatmentCompleted=false;
+            bool reuseCrew=Living(_biteMedicalDriver)&&Living(_biteMedicalPartner)&&_biteMedicalVehicle!=null&&_biteMedicalVehicle.Exists();
             int assessment=++_medicalAssessmentGeneration;
             try
             {
                 if(patient==null||!patient.Exists()||patient.IsDead)throw new InvalidOperationException("Bite patient became unavailable before EMS dispatch.");
+                if(!reuseCrew)
+                {
                 if(!ambulanceModel.IsValid||!medicModel.IsValid)throw new InvalidOperationException("Ambulance or paramedic model is unavailable.");
                 ambulanceModel.LoadAndWait();medicModel.LoadAndWait();
                 Vector3 spawn=FindMedicalVehicleSpawn(patient.Position);
@@ -2793,6 +2797,20 @@ namespace AdvancedK9
                 NativeFunction.Natives.SET_VEHICLE_FORWARD_SPEED(_biteMedicalVehicle,0f);
                 NativeFunction.Natives.TASK_LEAVE_VEHICLE(_biteMedicalDriver,_biteMedicalVehicle,0);
                 NativeFunction.Natives.TASK_LEAVE_VEHICLE(_biteMedicalPartner,_biteMedicalVehicle,0);
+                NativeFunction.Natives.SET_VEHICLE_HANDBRAKE(_biteMedicalVehicle,true);
+                }
+                else
+                {
+                    _biteMedicalDriver.Tasks.Clear();_biteMedicalPartner.Tasks.Clear();
+                    WaitOwned(900);
+                    if(medicalBag!=null&&medicalBag.Exists())
+                    {
+                        int hand=NativeFunction.Natives.GET_PED_BONE_INDEX<int>(_biteMedicalDriver,57005);
+                        NativeFunction.Natives.ATTACH_ENTITY_TO_ENTITY(medicalBag,_biteMedicalDriver,hand,.42f,-.03f,.03f,-123f,-86f,-4f,false,false,false,true,2,true);
+                    }
+                    Game.LogTrivial("AdvancedK9 EMS: existing ambulance and paramedics retained; walking to next queued bite patient "+ApiHandleOf(patient)+".");
+                    Game.DisplayNotification("~b~EMS:~s~ The same paramedics are moving to the next patient.");
+                }
                 // The passenger assesses the patient while the driver retrieves equipment.
                 Ped passenger=_biteMedicalPartner;Vehicle respondingAmbulance=_biteMedicalVehicle;
                 GameFiber.StartNew(()=>{
@@ -2802,7 +2820,7 @@ namespace AdvancedK9
                         while(passenger.Exists()&&respondingAmbulance.Exists()&&passenger.IsInVehicle(respondingAmbulance,false)&&Game.GameTime<exitDeadline)WaitOwned(100);
                         if(assessment==_medicalAssessmentGeneration&&passenger.Exists()&&patient.Exists()&&!patient.IsDead)
                         {
-                            MoveMedicToPatient(passenger,patient,new Vector3(-.8f,0f,0f));
+                            MoveMedicToPatient(passenger,patient,new Vector3(-.8f,0f,0f),()=>assessment==_medicalAssessmentGeneration&&_biteMedicalResponseActive);
                             if(assessment==_medicalAssessmentGeneration&&passenger.DistanceTo(patient)<3f)
                                 NativeFunction.Natives.TASK_START_SCENARIO_IN_PLACE(passenger,"CODE_HUMAN_MEDIC_TEND_TO_DEAD",0,true);
                         }
@@ -2811,8 +2829,9 @@ namespace AdvancedK9
                 },"AdvancedK9.EMSPassengerAssessment");
                 uint driverExitDeadline=Game.GameTime+8000;
                 while(_biteMedicalDriver.Exists()&&_biteMedicalDriver.IsInVehicle(_biteMedicalVehicle,false)&&Game.GameTime<driverExitDeadline)WaitOwned(100);
-                medicalBag=RetrieveMedicalBag(_biteMedicalDriver,_biteMedicalVehicle);
-                MoveMedicToPatient(_biteMedicalDriver,patient,new Vector3(.8f,0f,0f));
+                if(!reuseCrew)medicalBag=RetrieveMedicalBag(_biteMedicalDriver,_biteMedicalVehicle);
+                MoveMedicToPatient(_biteMedicalDriver,patient,new Vector3(.8f,0f,0f),()=>assessment==_medicalAssessmentGeneration&&_biteMedicalResponseActive);
+                if(assessment!=_medicalAssessmentGeneration||!_biteMedicalResponseActive)throw new OperationCanceledException("EMS patient approach was cancelled.");
                 if(medicalBag!=null&&medicalBag.Exists())
                 {
                     NativeFunction.Natives.DETACH_ENTITY(medicalBag,true,true);
@@ -2832,10 +2851,9 @@ namespace AdvancedK9
                 while(_biteMedicalResponseActive&&ValidSuspect(patient)&&!patient.IsDead&&Game.GameTime<treatmentUntil)WaitOwned(250);
                 if(!_biteMedicalResponseActive||Game.GameTime<treatmentUntil)throw new OperationCanceledException("EMS treatment was interrupted before completion.");
                 if(!ValidSuspect(patient)||patient.IsDead)throw new InvalidOperationException("Patient identity became unavailable during treatment; no completion asserted.");
-                if(medicalBag!=null&&medicalBag.Exists()){medicalBag.Delete();medicalBag=null;}
                 int healthBeforeTreatment=patient.Health;
                 patient.Health=Math.Min(patient.MaxHealth,Math.Max(patient.Health+35,75));
-                patientState.Health=patient.Health;patientState.Treated=true;
+                patientState.Health=patient.Health;patientState.Treated=true;treatmentCompleted=true;
                 _pr.RecordBiteReportEvent(patient,"TreatmentCompleted",_profile.Name,"AdvancedK9 EMS treatment completed and patient stabilized. Transport disposition not yet determined.");
                 bool transport=EmsDeparturePolicy.NeedsHospital(_hospitalCareRequired.Contains(patient.Handle),healthBeforeTreatment,_random.Next(100),_config.BitePatientTransportChance);
                 _medicalAssessmentGeneration++;
@@ -2856,7 +2874,6 @@ namespace AdvancedK9
                     if(ValidSuspect(patient)&&!ProviderOwnsSuspect(patient))NativeFunction.Natives.TASK_HANDS_UP(patient,-1,Game.LocalPlayer.Character,-1,true);
                     Game.DisplayNotification("~g~EMS:~s~ Treatment is complete. The suspect is medically cleared and remains for PR/LSPDFR arrest.");
                     K9IncidentLog.Write(_profile.Name,"Medical","Bite patient treated on scene and returned to police custody",patient.Position);
-                    ReturnMedicsToService();
                 }
             }
             catch(Exception ex) when (!(ex is CommandSupersededException))
@@ -2868,12 +2885,23 @@ namespace AdvancedK9
             finally
             {
                 _biteMedicalResponseActive=false;_medicalArrivalInProgress=false;_medicalArrivalRecoveryRequested=false;
-                if(_biteMedicalBlip!=null&&_biteMedicalBlip.Exists())_biteMedicalBlip.Delete();_biteMedicalBlip=null;
                 _medicalAssessmentGeneration++;
-                if(!transported)ReturnMedicsToService();
-                if(medicalBag!=null&&medicalBag.Exists())medicalBag.Delete();
-                ambulanceModel.Dismiss();medicModel.Dismiss();
                 if(patientState!=null){patientState.Assigned=false;patientState.InTreatment=false;}
+                bool keepCrew=EmsDeparturePolicy.ReuseSceneCrew(treatmentCompleted,transported,
+                    HasQueuedBiteMedicalPatients(),Living(_biteMedicalDriver)&&Living(_biteMedicalPartner)&&_biteMedicalVehicle!=null&&_biteMedicalVehicle.Exists())&&_running&&_onDuty;
+                if(keepCrew)
+                {
+                    _biteMedicalSceneBag=medicalBag;medicalBag=null;
+                    Game.LogTrivial("AdvancedK9 EMS: on-scene treatment complete; crew retained for remaining patients, no new ambulance dispatched.");
+                }
+                else
+                {
+                    if(_biteMedicalBlip!=null&&_biteMedicalBlip.Exists())_biteMedicalBlip.Delete();_biteMedicalBlip=null;
+                    if(!transported)ReturnMedicsToService();
+                    if(medicalBag!=null&&medicalBag.Exists())medicalBag.Delete();
+                    if(transported&&HasQueuedBiteMedicalPatients())Game.LogTrivial("AdvancedK9 EMS: crew committed to hospital transport; replacement ambulance requested for remaining queued patients.");
+                }
+                ambulanceModel.Dismiss();medicModel.Dismiss();
                 StartNextBiteMedicalResponse();
             }
         }
@@ -2910,11 +2938,12 @@ namespace AdvancedK9
 
         private static float HeadingToward(Vector3 from,Vector3 to)=>(float)(Math.Atan2(to.Y-from.Y,to.X-from.X)*180.0/Math.PI)-90f;
 
-        private static void MoveMedicToPatient(Ped medic,Ped patient,Vector3 offset)
+        private static void MoveMedicToPatient(Ped medic,Ped patient,Vector3 offset,Func<bool> active=null)
         {
-            if(medic==null||!medic.Exists()||patient==null||!patient.Exists())return;
+            if(medic==null||!medic.Exists()||patient==null||!patient.Exists()||(active!=null&&!active()))return;
             NativeFunction.Natives.TASK_GO_TO_ENTITY(medic,patient,-1,1.5f,2.1f,0f,0);uint deadline=Game.GameTime+18000;
-            while(medic.Exists()&&patient.Exists()&&medic.DistanceTo(patient)>2.8f&&Game.GameTime<deadline)GameFiber.Wait(200);
+            while(medic.Exists()&&patient.Exists()&&medic.DistanceTo(patient)>2.8f&&Game.GameTime<deadline&&(active==null||active()))GameFiber.Wait(200);
+            if(active!=null&&!active())return;
             if(medic.Exists()&&patient.Exists()&&medic.DistanceTo(patient)>3.5f)medic.Position=patient.GetOffsetPosition(offset);
             if(medic.Exists()&&patient.Exists())NativeFunction.Natives.TASK_TURN_PED_TO_FACE_ENTITY(medic,patient,750);
         }

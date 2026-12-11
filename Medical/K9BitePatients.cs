@@ -40,6 +40,9 @@ namespace AdvancedK9
             _bitePatients.Remove(patient);
             if(_releasedBiteTarget==patient)_releasedBiteTarget=_bitePatients.Values.LastOrDefault(v=>v.Released)?.Patient;
         }
+        private bool HasQueuedBiteMedicalPatients()=>_bitePatients.Values.Any(s=>s.Assigned&&s.Released&&!s.Treated&&!s.Loading&&
+            s.Identity.Matches(s.Patient)&&Living(s.Patient)&&!ProviderOwnsSuspect(s.Patient));
+
         private void StartNextBiteMedicalResponse()
         {
             if(!_running||!_onDuty||_biteMedicalResponseActive)return;
@@ -52,6 +55,11 @@ namespace AdvancedK9
                 _biteMedicalResponseActive=true;_medicalArrivalRecoveryRequested=false;
                 GameFiber.StartNew(()=>BitePatientMedicalResponse(patient),"AdvancedK9.BitePatientMedicalResponse");return;
             }
+            // Every queued patient may have been arrested/removed since the previous
+            // assessment. A retained crew must still leave when no valid work remains.
+            if(_biteMedicalSceneBag!=null&&_biteMedicalSceneBag.Exists())_biteMedicalSceneBag.Delete();_biteMedicalSceneBag=null;
+            if(_biteMedicalBlip!=null&&_biteMedicalBlip.Exists())_biteMedicalBlip.Delete();_biteMedicalBlip=null;
+            ReturnMedicsToService();
         }
     }
 }

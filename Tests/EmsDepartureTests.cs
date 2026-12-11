@@ -21,6 +21,19 @@ static class EmsDepartureTests
         Check(!EmsDeparturePolicy.RetainStretcher(false,true,false,false,true,true),"Shutdown must release the stretcher attachment.");
         Check(!EmsDeparturePolicy.RetainStretcher(false,false,true,false,true,true),"An unsecured patient cannot be retained as loaded.");
         Check(!EmsDeparturePolicy.RetainStretcher(false,true,true,false,true,false),"Missing equipment cannot retain an attachment.");
+        Check(EmsDeparturePolicy.ReuseSceneCrew(true,false,true,true),"A crew must treat the next waiting patient without dispatching another ambulance.");
+        Check(!EmsDeparturePolicy.ReuseSceneCrew(true,true,true,true),"A crew assigned hospital transport cannot also treat the next patient.");
+        Check(!EmsDeparturePolicy.ReuseSceneCrew(true,false,false,true),"The crew leaves after the final on-scene patient.");
+        Check(!EmsDeparturePolicy.ReuseSceneCrew(false,false,true,true),"An incomplete assessment must not be reported as successful crew reuse.");
+        Check(!EmsDeparturePolicy.ReuseSceneCrew(true,false,true,false),"Unavailable responders require recovery rather than being reused.");
+        foreach(var batch in new[]{new[]{false,false,false},new[]{false,true,false},new[]{false,false,true},new[]{true,true,true}})
+        {
+            int ambulances=1;
+            for(int i=0;i<batch.Length;i++)
+                if(i+1<batch.Length&&!EmsDeparturePolicy.ReuseSceneCrew(true,batch[i],true,true))ambulances++;
+            int expected=batch[0]&&batch[1]?3:batch[0]||batch[1]?2:1;
+            Check(ambulances==expected,"Replacement ambulances are dispatched only for hospital transports with patients still waiting.");
+        }
         var hold=new MedicalRecoveryHold();
         Check(!hold.Update(true,true,100,1500),"A tap must not move an ambulance.");
         Check(!hold.Update(true,true,1599,1500),"Recovery must wait for the entire hold.");

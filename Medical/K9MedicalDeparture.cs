@@ -464,6 +464,7 @@ namespace AdvancedK9
         }
         private void ShutdownMedicalResponders()
         {
+            if(_biteMedicalSceneBag!=null&&_biteMedicalSceneBag.Exists())_biteMedicalSceneBag.Delete();_biteMedicalSceneBag=null;
             _biteMedicalResponseActive=false;_medicalArrivalInProgress=false;_medicalArrivalRecoveryRequested=false;_medicalAssessmentGeneration++;
             ReturnMedicsToService();
             foreach(var crew in _medicalDepartures.ToArray()){crew.Cancelled=true;ReleaseMedicalCrew(crew);}

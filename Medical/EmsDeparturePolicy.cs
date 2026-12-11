@@ -13,5 +13,8 @@ namespace AdvancedK9.Medical
         internal static bool RetainStretcher(bool loaded,bool secured,bool running,bool cancelled,bool patientAlive,bool equipmentAvailable)
             => !loaded&&secured&&running&&!cancelled&&patientAlive&&equipmentAvailable;
 
+        internal static bool ReuseSceneCrew(bool treatmentCompleted,bool hospitalTransport,bool patientsWaiting,bool crewAvailable)
+            => treatmentCompleted&&!hospitalTransport&&patientsWaiting&&crewAvailable;
+
     }
 }

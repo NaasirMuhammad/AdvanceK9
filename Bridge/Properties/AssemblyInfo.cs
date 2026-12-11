@@ -4,9 +4,9 @@ using System.Reflection;
 [assembly: AssemblyDescription("LSPDFR AppDomain companion for AdvancedK9")]
 [assembly: AssemblyCompany("mtennekten")]
 [assembly: AssemblyProduct("AdvancedK9 LSPDFR Bridge")]
-[assembly: AssemblyVersion("0.24.1.13")]
-[assembly: AssemblyFileVersion("0.24.1.13")]
-[assembly: AssemblyInformationalVersion("0.24.1-custody-test+build895")]
+[assembly: AssemblyVersion("0.24.1.14")]
+[assembly: AssemblyFileVersion("0.24.1.14")]
+[assembly: AssemblyInformationalVersion("0.24.1-custody-test+build896")]
 
 
 
