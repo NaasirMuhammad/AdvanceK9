@@ -1,4 +1,4 @@
-ADVANCED K9 v0.24.1 — DRAG-AND-DROP INSTALL
+ADVANCED K9 v0.24.2 — DRAG-AND-DROP INSTALL
 
 1. Close GTA V and RAGE Plugin Hook.
 2. Open the compiled release ZIP.
@@ -89,9 +89,10 @@ This DLC also registers advancek9_dual_bowl and advancek9_leash. The dual bowl h
 Choose Large in the AdvancedK9 kennel location editor for each station. Each station saves its own style and color. The original doghouse is retained as the default until selected.
 
 V0.24.1 RELEASE INFORMATION
-See CHANGELOG.md for confirmed changes since v0.24.0 and RELEASE_NOTES_v0.24.1.md
+See CHANGELOG.md for confirmed changes since v0.24.0 and RELEASE_NOTES_v0.24.2.md
 for current limitations and the three experimental callouts. Follow hesitation
 can still cause a release during direction changes; it is not claimed resolved.
 VOICE_COMMANDS.md lists all 57 registered voice commands and accepted aliases.
 Artwork/ contains the release promotional image; no installation is required for it.
+
 

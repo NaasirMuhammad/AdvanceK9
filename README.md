@@ -1,6 +1,6 @@
-# Advanced K9 v0.24.1 for LSPDFR
+# Advanced K9 v0.24.2 for LSPDFR
 
-AdvancedK9 v0.24.1 is a persistent LSPDFR/RAGE Plugin Hook police-dog partner with push-to-talk voice control, per-dog progression, user-positioned exterior station kennels and a compact Glass Tactical HUD with silent negative vehicle searches and attached result alerts. See CHANGELOG.md for confirmed changes since v0.24.0 and RELEASE_NOTES_v0.24.1.md for known limitations. The included three-callout expansion remains experimental. Follow hesitation can still cause a leash release; the latest reversal/progress recovery changes await in-game confirmation.
+AdvancedK9 v0.24.2 is a persistent LSPDFR/RAGE Plugin Hook police-dog partner with push-to-talk voice control, per-dog progression, user-positioned exterior station kennels and a compact Glass Tactical HUD with silent negative vehicle searches and attached result alerts. See CHANGELOG.md for confirmed changes since v0.24.1 and RELEASE_NOTES_v0.24.2.md for known limitations. The included three-callout expansion remains experimental. See the release notes for remaining limitations.
 
 ## Glass Tactical HUD
 
@@ -311,4 +311,5 @@ profile/configuration data. Third-party software, trademarks, models, textures,
 and other assets remain the property of their respective owners.
 
 See `LICENSE` and `THIRD_PARTY_NOTICES.md` for the complete terms and notices.
+
 
