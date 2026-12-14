@@ -1,0 +1,34 @@
+name: Build public AdvancedK9 Callout API SDK
+on:
+  workflow_dispatch:
+  push:
+    branches: [ codex/advancedk9-callout-load-fix ]
+    paths:
+      - 'PublicSDK/**'
+      - '.github/workflows/public-sdk.yml'
+jobs:
+  sdk:
+    runs-on: windows-latest
+    permissions:
+      contents: read
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-dotnet@v4
+        with:
+          dotnet-version: 8.0.x
+      - name: Test SDK against existing protocol-1 host and custody contracts
+        run: dotnet run --project PublicSDK/Tests/PublicSDK.Tests.csproj -c Release
+      - name: Build public net48 client and IntelliSense documentation
+        run: dotnet build PublicSDK/Source/AdvancedK9.CalloutAPI.csproj -c Release -o build/public-sdk-client
+      - name: Compile developer examples
+        run: dotnet build PublicSDK/Examples/Examples.csproj -c Release
+      - name: Stage public SDK using an explicit allowlist
+        shell: pwsh
+        run: |
+          $ErrorActionPreference = 'Stop'
+          python PublicSDK/package.py
+      - uses: actions/upload-artifact@v4
+        with:
+          name: AdvancedK9-Public-Callout-API-SDK-v1.0.0
+          path: public-sdk-package/**
+          if-no-files-found: error

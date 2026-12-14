@@ -1,0 +1,19 @@
+AdvancedK9 Public SDK Integration License 1.0
+Copyright (c) 2026 mtennekten. All rights reserved.
+
+Permission is granted to use, copy, modify and redistribute the client source,
+compiled AdvancedK9.CalloutAPI library, documentation and example code supplied
+in this SDK, including as part of third-party mods compatible with AdvancedK9.
+Retain this notice with redistributed SDK files. You may adapt example code in
+your own mods. Modified SDK distributions must identify their modifications and
+must not imply endorsement by mtennekten.
+
+This permission applies ONLY to the client SDK files distributed in this SDK
+package. It does not grant access to, a license to redistribute, or rights to
+the AdvancedK9 gameplay source, private API/host implementation, callout source,
+compiled full mod, dog models, props, textures, branding or other assets.
+AdvancedK9 and separately supplied runtime updates remain subject to the
+AdvancedK9 proprietary license. Third-party components retain their own terms.
+
+THE SDK IS PROVIDED AS IS, WITHOUT WARRANTY OF ANY KIND. THE AUTHOR IS NOT
+LIABLE FOR DAMAGES ARISING FROM ITS USE. Users must obtain AdvancedK9 separately.

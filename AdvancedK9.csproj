@@ -9,6 +9,7 @@
   </PropertyGroup>
   <ItemGroup>
     <Compile Remove="Tests\**\*.cs" />
+    <Compile Remove="PublicSDK\**\*.cs" />
     <Compile Remove="Bridge\**\*.cs" />
     <Compile Remove="Api\**\*.cs" />
     <Compile Remove="Callouts\**\*.cs" />
@@ -33,3 +34,4 @@
     <Copy SourceFiles="Config\AcademyCourses.json;Config\CompatibilityPresets.json" DestinationFolder="$(GtaVDir)\Plugins\LSPDFR\AdvancedK9" />
   </Target>
 </Project>
+

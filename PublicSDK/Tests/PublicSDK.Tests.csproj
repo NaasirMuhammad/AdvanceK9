@@ -1,0 +1,9 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <PropertyGroup><OutputType>Exe</OutputType><TargetFramework>net8.0</TargetFramework><EnableDefaultCompileItems>false</EnableDefaultCompileItems></PropertyGroup>
+  <ItemGroup>
+    <Compile Include="PublicSDKTests.cs" />
+    <Compile Include="../Source/*.cs" />
+    <Compile Include="../../Api/AdvancedK9Api.cs" Link="TestHost.cs" />
+    <Compile Include="../../Api/SuspectControl.cs" Link="TestSuspectHost.cs" />
+  </ItemGroup>
+</Project>
