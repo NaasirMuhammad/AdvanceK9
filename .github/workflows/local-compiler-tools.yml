@@ -36,7 +36,7 @@ jobs:
           packages=Path.home()/'.nuget/packages'
           net48=next((packages/'microsoft.netframework.referenceassemblies.net48').glob('*/build/.NETFramework/v4.8'))
           shutil.copytree(net48,dest/'ref/net48')
-          assets=json.loads(Path('obj/project.assets.json').read_text())
+          assets=json.loads(Path('obj/AdvancedK9/project.assets.json').read_text())
           target=next(iter(assets['targets'].values()))
           (dest/'references').mkdir()
           for name,details in target.items():
