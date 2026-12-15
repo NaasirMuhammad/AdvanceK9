@@ -1,0 +1,57 @@
+name: Prepare local CSharp compiler tools
+on:
+  workflow_dispatch:
+  push:
+    branches: [ codex/advancedk9-callout-load-fix ]
+    paths: [ '.github/workflows/local-compiler-tools.yml' ]
+jobs:
+  compiler:
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-dotnet@v4
+        with:
+          dotnet-version: 8.0.x
+      - name: Restore public compiler dependencies
+        run: dotnet restore AdvancedK9.csproj
+      - name: Collect compiler, reference assemblies and public dependencies only
+        shell: python
+        run: |
+          import os,shutil,json
+          from pathlib import Path
+          root=Path(os.environ['DOTNET_ROOT'])
+          dest=Path('compiler-tools')
+          dest.mkdir()
+          shutil.copy2(root/'dotnet',dest/'dotnet')
+          host=next((root/'host/fxr').glob('8.*'))
+          shutil.copytree(host,dest/'host/fxr'/host.name)
+          runtime=next((root/'shared/Microsoft.NETCore.App').glob('8.*'))
+          shutil.copytree(runtime,dest/'shared/Microsoft.NETCore.App'/runtime.name)
+          compiler=next((root/'sdk').glob('8.*'))/'Roslyn/bincore'
+          shutil.copytree(compiler,dest/'compiler')
+          net8=next((root/'packs/Microsoft.NETCore.App.Ref').glob('8.*'))/'ref/net8.0'
+          shutil.copytree(net8,dest/'ref/net8')
+          packages=Path.home()/'.nuget/packages'
+          net48=next((packages/'microsoft.netframework.referenceassemblies.net48').glob('*/build/.NETFramework/v4.8'))
+          shutil.copytree(net48,dest/'ref/net48')
+          assets=json.loads(Path('obj/project.assets.json').read_text())
+          target=next(iter(assets['targets'].values()))
+          (dest/'references').mkdir()
+          for name,details in target.items():
+            if name not in assets['libraries']: continue
+            location=packages/assets['libraries'][name]['path']
+            for relative in details.get('compile',{}):
+              path=location/relative
+              if path.suffix.lower()=='.dll': shutil.copy2(path,dest/'references'/path.name)
+          # Explicitly forbid source, repository artifacts and game assets.
+          assert not any(p.suffix.lower() in {'.cs','.rpf','.ycd','.ydr','.ytd'} for p in dest.rglob('*') if p.is_file())
+          assert not any(p.name in {'AdvancedK9.dll','AdvancedK9.API.dll','AdvancedK9.Callouts.dll'} for p in dest.rglob('*'))
+          print('Prepared local compiler and public reference/runtime dependencies; no mod source or binaries included.')
+      - uses: actions/upload-artifact@v4
+        with:
+          name: AdvancedK9-local-compiler-tools
+          path: compiler-tools/**
+          include-hidden-files: true
+          if-no-files-found: error
