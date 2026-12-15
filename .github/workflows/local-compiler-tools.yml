@@ -40,7 +40,7 @@ jobs:
           target=next(iter(assets['targets'].values()))
           (dest/'references').mkdir()
           for name,details in target.items():
-            if name not in assets['libraries']: continue
+            if name not in assets['libraries'] or assets['libraries'][name]['type']!='package': continue
             location=packages/assets['libraries'][name]['path']
             for relative in details.get('compile',{}):
               path=location/relative
