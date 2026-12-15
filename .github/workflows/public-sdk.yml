@@ -29,6 +29,6 @@ jobs:
           python PublicSDK/package.py
       - uses: actions/upload-artifact@v4
         with:
-          name: AdvancedK9-Public-Callout-API-SDK-v1.0.0
+          name: AdvancedK9-Public-Callout-API-SDK-v1.1.0
           path: public-sdk-package/**
           if-no-files-found: error

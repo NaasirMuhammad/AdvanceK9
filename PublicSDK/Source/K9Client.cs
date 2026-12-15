@@ -12,6 +12,7 @@ namespace AdvancedK9.Integration
         public const int ProtocolVersion = 1;
         public const string MinimumHostVersion = "0.24.2";
         private readonly string root;
+        public K9SearchResults SearchResults { get; private set; }
         private FileStream gate;
         private string pending;
         private DateTime deadline;
@@ -23,6 +24,7 @@ namespace AdvancedK9.Integration
             if (string.IsNullOrWhiteSpace(gameDirectory) || !Path.IsPathRooted(gameDirectory))
                 throw new ArgumentException("Use the absolute GTA V directory.", nameof(gameDirectory));
             root = Path.Combine(Path.GetFullPath(gameDirectory), "Plugins", "LSPDFR", "AdvancedK9");
+            SearchResults = new K9SearchResults(gameDirectory);
         }
 
         /// <summary>Reads a protocol-1 snapshot no older than five seconds. No files are created.</summary>

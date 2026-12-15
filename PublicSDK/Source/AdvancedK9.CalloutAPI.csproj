@@ -4,7 +4,9 @@
     <LangVersion>latest</LangVersion>
     <AssemblyName>AdvancedK9.CalloutAPI</AssemblyName>
     <RootNamespace>AdvancedK9.Integration</RootNamespace>
-    <Version>1.0.0</Version>
+    <Version>1.1.0</Version>
+    <AssemblyVersion>1.0.0.0</AssemblyVersion>
+    <FileVersion>1.1.0.0</FileVersion>
     <Authors>mtennekten</Authors>
     <Copyright>Copyright © 2026 mtennekten</Copyright>
     <GenerateDocumentationFile>true</GenerateDocumentationFile>

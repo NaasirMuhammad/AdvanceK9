@@ -1,4 +1,4 @@
-# AdvancedK9 Public Callout API — SDK 1.0.0
+# AdvancedK9 Public Callout API — SDK 1.1.0
 
 By **mtennekten**. For GTA V single-player, RAGE Plugin Hook and LSPDFR integrations.
 
@@ -8,7 +8,7 @@ This is a standalone integration client. It does **not** include the AdvancedK9 
 
 - Installed AdvancedK9 **v0.24.2 or later** for K9 status, commands and suspect custody reads.
 - .NET Framework **4.8**, C# 7.3 or later. No Rage/LSPDFR assembly reference is required by the client itself.
-- Callout details are available from cooperating mods that publish them with this SDK. The current built-in v0.24.2 callouts do not yet publish this new metadata directory; automatic export from them is not included in SDK 1.0.0.
+- Callout details are available from cooperating mods that publish them with this SDK. The current built-in v0.24.2 callouts do not yet publish this new metadata directory; automatic export from them is not included in SDK 1.1.0.
 - This SDK uses the existing protocol-1 file bridge so it works across isolated plugin AppDomains. It does not use a static in-process event bus or call private mod methods.
 - Two versioned contracts exist: K9 command/snapshot protocol 1 and shared callout-details protocol 1. Metadata version is independent of the full mod's release number.
 
@@ -25,7 +25,7 @@ No full mod assemblies, assets, host test fixtures or private gameplay source ar
 
 ## Add to your project
 
-**Recommended for optional integration:** include the three client `.cs` files from `Source` in your own plugin project, keeping the namespace unchanged. Then your plugin can start even if AdvancedK9 is not installed, and you do not need another runtime DLL. Do not also reference the compiled client DLL in the same project.
+**Recommended for optional integration:** include the four client `.cs` files from `Source` in your own plugin project, keeping the namespace unchanged. Then your plugin can start even if AdvancedK9 is not installed, and you do not need another runtime DLL. Do not also reference the compiled client DLL in the same project.
 
 Alternatively, reference `lib/net48/AdvancedK9.CalloutAPI.dll` with Copy Local enabled. Distribute that dependency in the **GTA V root**, alongside root runtime dependencies. Do not place it in `Plugins` or `Plugins/LSPDFR`, where plugin scanners may try to execute it. Use normal dependency loading or register your dependency resolver before code referencing this assembly is JIT-compiled. Do not require `AdvancedK9.dll` or the mod's private `AdvancedK9.API.dll` as a reference.
 
@@ -114,9 +114,13 @@ Use `Apprehend` only after the handler authorizes it. Revalidate the ped's exist
 
 See `Docs/COOPERATION.md` and `Examples/SuspectTaskGuard.cs`. Read the exact suspect's custody lease before assigning flee/combat/pose tasks, deleting a ped, restoring a pursuit or spawning competing EMS. Match handle **and** model **and** captured entity address. Never dereference the address. The read-only API cannot acquire or change custody.
 
+## Actual canine search results
+
+SDK 1.1.0 adds a read-only search-result feed: **Searching, Positive, Negative and Inconclusive**. Install the separate **v0.24.2.1 Search Results core update (Build 899)** to enable it. Results originate in actual canine logic, never command acknowledgements. See **Docs/SEARCH_RESULTS.md** and **Examples/SearchResultsExample.cs** for correlation and polling. The original v0.24.2 host continues to support existing commands/status/custody but cannot publish this new feed.
+
 ## Current boundaries
 
-- No verified search-positive/search-negative callback, completed bite report event, EMS treatment-completed event, direct MDT write, roster editor or private animation control is exposed.
+- Search results are polled, not delivered through static cross-plugin callbacks. Completed bite report events, EMS treatment-completed events, direct MDT writes, roster editing and private animation controls are not exposed.
 - No automatic universal compatibility with PR, STP, NPCAI, NexusMDT or every callout pack is promised.
 - Vehicle handles are not supported as command targets in this SDK: this host's target resolver scans peds. Vehicle searches remain player-directed.
 - This SDK cannot prevent a hostile local plugin from overwriting the same files. OwnerPlugin and ContextId are coordination identifiers, not security credentials.

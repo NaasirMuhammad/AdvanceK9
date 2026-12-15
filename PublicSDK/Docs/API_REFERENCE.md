@@ -1,4 +1,4 @@
-# API reference — SDK 1.0.0
+# API reference — SDK 1.1.0
 
 Namespace: `AdvancedK9.Integration`. Assembly: `AdvancedK9.CalloutAPI`.
 
@@ -71,3 +71,8 @@ Phases: Chasing, Bite, MedicalHold, Treatment, AwaitingArrest, HospitalLoading, 
 The installed mod uses relative `Plugins/LSPDFR/AdvancedK9/AdvancedK9Api.state`, `.request` and `.result` files (each has the `AdvancedK9Api` prefix). SDK callers anchor these under the explicitly supplied game directory. Suspect leases use `SuspectControl/{handle}.state`. Shared incident records use hashed IDs under `PublicCallouts`.
 
 SDK callers should use this library instead of writing those files directly. Commands expire in the host queue after roughly 15 seconds; SDK acknowledgement polling times out after 30 seconds. No persistent callback subscription or automatic retry is provided. Treat unavailable/malformed/future/stale records as unavailable, never as a negative search result.
+
+
+## Actual search outcomes
+
+`K9Client.SearchResults` exposes a `K9SearchResults` reader. See **SEARCH_RESULTS.md** for the complete Searching/Positive/Negative/Inconclusive contract, capability detection, captured request/context IDs, event polling and the required core update. Command acknowledgements remain separate and never establish a canine outcome.
